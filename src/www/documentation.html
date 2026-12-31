@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Generated from documentation.md by tools/mkdoc.py. Edit the Markdown, not this file. -->
+<title>Webhook Receiver</title>
+<style>
+body { margin: 0; padding: 0; background: #ffffff; color: #1f2933;
+  font-family: "Segoe UI", Tahoma, Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; }
+.doc { max-width: 980px; margin: 0 auto; padding: 16px 24px 48px 24px; }
+h1, h2, h3, h4, h5, h6 { color: #102a43; line-height: 1.25; margin: 1.4em 0 0.5em 0; }
+h1 { font-size: 26px; margin-top: 0.4em; padding-bottom: 6px; border-bottom: 3px solid #2f6fd6; }
+h2 { font-size: 20px; padding-bottom: 4px; border-bottom: 1px solid #d9e2ec; }
+h3 { font-size: 16px; }
+h4, h5, h6 { font-size: 14px; }
+p { margin: 0.6em 0; }
+a { color: #1d5bbf; text-decoration: none; }
+a:hover { text-decoration: underline; }
+ul, ol { margin: 0.4em 0 0.6em 0; padding-left: 26px; }
+li { margin: 0.2em 0; }
+li > ul, li > ol { margin: 0.2em 0; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 12.5px; background: #f0f4f8;
+  border: 1px solid #e1e7ee; border-radius: 3px; padding: 0 3px; }
+pre { background: #f0f4f8; border: 1px solid #d9e2ec; border-radius: 4px; padding: 10px 12px;
+  overflow: auto; font-size: 12.5px; line-height: 1.4; }
+pre code { background: transparent; border: 0; padding: 0; font-size: 12.5px; }
+table { border-collapse: collapse; margin: 0.6em 0 1em 0; width: 100%; }
+th, td { border: 1px solid #d9e2ec; padding: 5px 8px; vertical-align: top; text-align: left; }
+th { background: #e8eef5; color: #102a43; font-weight: 600; }
+tr:nth-child(even) td { background: #f8fafc; }
+blockquote { margin: 0.8em 0; padding: 6px 12px; background: #fff8e6; border-left: 4px solid #f0b429;
+  color: #3e2c00; }
+blockquote p { margin: 0.3em 0; }
+hr { border: 0; border-top: 1px solid #d9e2ec; margin: 1.5em 0; }
+div.toc { background: #f5f7fa; border: 1px solid #d9e2ec; border-radius: 4px; padding: 8px 16px;
+  margin: 1em 0; }
+div.toc p { margin: 0.2em 0; font-weight: 600; }
+div.toc ul { margin: 0.2em 0; }
+</style>
+</head>
+<body>
+<div class="doc">
+<h1 id="webhook-receiver">Webhook Receiver</h1>
+<p>Receive HTTP webhooks on the Control4 controller and use them to trigger programming. Every
+webhook slot can drive a <strong>contact sensor</strong>, fire its own <strong>event</strong> and update <strong>variables</strong>, so a
+webhook from UniFi Protect, Home Assistant, Node-RED, IFTTT, a NAS, a camera or any other system
+can run Composer programming.</p>
+<div class="toc">
+<p>Contents</p>
+<ul>
+<li><a href="#how-it-works">How it works</a></li>
+<li><a href="#setup">Setup</a></li>
+<li><a href="#unifi-protect">UniFi Protect</a></li>
+<li><a href="#contact-modes">Contact modes</a></li>
+<li><a href="#security">Security</a></li>
+<li><a href="#properties">Properties</a></li>
+<li><a href="#programming">Programming</a></li>
+<li><a href="#responses">Responses</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+</ul>
+</div>
+<h2 id="how-it-works">How it works</h2>
+<p>The driver opens a small HTTP server on the controller (TCP port <strong>8095</strong> by default). Each
+<strong>webhook slot</strong> has a URL path, for example <code>/webhook/1</code>. When a request arrives on that path the
+driver:</p>
+<ol>
+<li>closes the slot's <strong>contact sensor</strong> output (Pulse, Toggle or Latch, see below);</li>
+<li>fires the slot's <strong>"(name) Received"</strong> event, then <strong>Any Webhook Received</strong>;</li>
+<li>sets the variables <code>LAST_WEBHOOK_NAME</code>, <code>LAST_WEBHOOK_BODY</code>, <code>WEBHOOK_&lt;n&gt;_COUNT</code> and the others;</li>
+<li>answers <code>200 OK</code> with <code>{"ok":true,"triggered":["&lt;name&gt;"]}</code>.</li>
+</ol>
+<p>Up to <strong>16 slots</strong> are available. Several slots may share one path and tell requests apart with a
+<strong>Body Filter</strong>.</p>
+<h2 id="setup">Setup</h2>
+<ol>
+<li><strong>Composer Pro:</strong> <em>Driver → Add or Update Driver or Agent</em>, choose <code>webhook_receiver.c4z</code>, then add
+<strong>Webhook Receiver</strong> to a room.</li>
+<li><strong>Properties:</strong> set <strong>Webhook Count</strong> to the number of slots you need and give each one a <strong>Name</strong>.</li>
+<li>Copy each slot's read-only <strong>Webhook N URL</strong> (for example
+<code>http://192.168.1.10:8095/webhook/1</code>) into the system that sends the webhook. Use <strong>POST</strong>.</li>
+<li><strong>Optional, contact sensors:</strong> add a contact sensor driver for each slot you want as a sensor
+(for example <em>Door Contact Sensor</em> or <em>Contact Sensor</em> from the Sensors category). In
+<em>Connections → Control</em>, bind the Webhook Receiver's <strong>Webhook N</strong> output to the sensor's contact
+input. Name the sensor after the webhook (for example <em>Front Door Person</em>).</li>
+<li><strong>Programming:</strong> program on the contact sensor (<em>is closed</em> / <em>is opened</em>) or directly on the
+Webhook Receiver's events (<em>Front Door Person Received</em>).</li>
+<li>Test with the <strong>Simulate Webhook</strong> command, or from a computer on the same network:</li>
+</ol>
+<pre><code>curl -X POST http://192.168.1.10:8095/webhook/1 -d '{"test":true}'</code></pre>
+<p>The controller needs a fixed IP address (a DHCP reservation) so the webhook URLs keep working.</p>
+<blockquote>
+<p>Opening <code>http://&lt;controller-ip&gt;:8095/</code> in a browser shows "Control4 Webhook Receiver is running",
+a quick way to check the sender can reach the controller.</p>
+</blockquote>
+<h2 id="unifi-protect">UniFi Protect</h2>
+<ol>
+<li>In UniFi Protect open <strong>Alarm Manager</strong> and create an alarm (for example <em>Person detected</em> on the
+Front Door camera).</li>
+<li>Add the action <strong>Webhook</strong> (custom webhook), paste the slot's <strong>Webhook N URL</strong> and choose the
+<strong>POST</strong> method.</li>
+<li>Save, then trigger the alarm and check <strong>Last Webhook</strong> in Composer.</li>
+</ol>
+<p>One alarm per slot is the simplest setup. To use <strong>one URL for several alarms</strong>, give the slots the
+same <strong>Path</strong> and put text from the alarm in each slot's <strong>Body Filter</strong>: Protect includes the
+alarm's name in the request body (<code>"alarm":{"name":"Front Door Person", ...}</code>), so a filter of
+<code>Front Door Person</code> sends only that alarm to that slot.</p>
+<p>The UniFi console has to be able to reach the controller's IP address on the listen port. If the
+console and controller are on different VLANs, allow TCP 8095 (or your <strong>Listen Port</strong>) from the
+console to the controller.</p>
+<h2 id="contact-modes">Contact modes</h2>
+<table>
+<thead><tr><th>Mode</th><th>What the contact does</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td><strong>Pulse</strong> (default)</td><td>Closes, then opens again after <strong>Pulse Seconds</strong>. A webhook that arrives while it is closed restarts the time.</td><td>Motion, doorbell, "something happened"</td></tr>
+<tr><td><strong>Toggle</strong></td><td>Every webhook flips it: closed, opened, closed...</td><td>A sender that reports on and off with the same URL</td></tr>
+<tr><td><strong>Latch Closed</strong></td><td>Every webhook closes it. It stays closed until programming runs <strong>Open Contact</strong> or <strong>Reset All Contacts</strong>.</td><td>Alarms you acknowledge from Control4</td></tr>
+</tbody></table>
+<p>For on/off senders, two slots work well: one slot in Latch Closed mode for "on", and programming on
+a second slot's event that runs <strong>Open Contact</strong> on the first.</p>
+<p>Latched and toggled contacts keep their state through a controller restart; pulses do not.</p>
+<h2 id="security">Security</h2>
+<ul>
+<li>Set <strong>Access Token</strong> to require a secret on every request. The slot URLs then include
+<code>?token=...</code> automatically. The token may also be sent as the header <code>X-Webhook-Token: &lt;token&gt;</code>
+or <code>Authorization: Bearer &lt;token&gt;</code>.</li>
+<li>Requests with a wrong or missing token get <code>401</code> and fire <strong>Request Rejected</strong>.</li>
+<li>Only POST (and PUT) trigger slots, unless <strong>Accept GET Requests</strong> is <em>Yes</em>.</li>
+<li>The server is plain HTTP on the local network. Don't forward the port to the internet; for
+cloud senders use a VPN or a relay you control.</li>
+</ul>
+<h2 id="properties">Properties</h2>
+<table>
+<thead><tr><th>Property</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><strong>Driver Version</strong></td><td>Version of this driver.</td></tr>
+<tr><td><strong>Status</strong></td><td><em>Listening on port 8095 · 12 received · 1 rejected</em>, or why it isn't listening.</td></tr>
+<tr><td><strong>Last Webhook</strong></td><td>Name, time and sender address of the last accepted webhook.</td></tr>
+<tr><td><strong>Listen Port</strong></td><td>TCP port of the HTTP server (1024-65535, default 8095).</td></tr>
+<tr><td><strong>Access Token</strong></td><td>Optional shared secret; empty means no check.</td></tr>
+<tr><td><strong>Accept GET Requests</strong></td><td><em>Yes</em> lets GET requests trigger slots (for senders that can only do GET).</td></tr>
+<tr><td><strong>Debug Mode</strong></td><td><em>On</em> prints every request and body to the Lua output window.</td></tr>
+<tr><td><strong>Webhook Count</strong></td><td>Number of slots in use (1-16). Lowering it removes the events of the hidden slots, and their programming with them.</td></tr>
+<tr><td><strong>Webhook N Name</strong></td><td>Used for the event name, the binding name and the variables.</td></tr>
+<tr><td><strong>Webhook N URL</strong></td><td>Read-only: the full URL to give the sender.</td></tr>
+<tr><td><strong>Webhook N Path</strong></td><td>URL path for the slot. Case and trailing slashes are ignored. Default <code>/webhook/N</code>.</td></tr>
+<tr><td><strong>Webhook N Body Filter</strong></td><td>Optional text the request body (or query string) must contain, case-insensitive.</td></tr>
+<tr><td><strong>Webhook N Contact Mode</strong></td><td>Pulse, Toggle or Latch Closed.</td></tr>
+<tr><td><strong>Webhook N Pulse Seconds</strong></td><td>How long a pulse keeps the contact closed.</td></tr>
+<tr><td><strong>Webhook N Cooldown Seconds</strong></td><td>Ignore repeats of this slot for this long after one is accepted (0 = off).</td></tr>
+</tbody></table>
+<h2 id="programming">Programming</h2>
+<p><strong>Events:</strong> <em>(name) Received</em> for every slot, <em>Any Webhook Received</em>, <em>Request Rejected</em>.</p>
+<p><strong>Commands:</strong> <em>Simulate Webhook</em>, <em>Close Contact</em>, <em>Open Contact</em> (each on a chosen slot) and
+<em>Reset All Contacts</em>.</p>
+<p><strong>Variables:</strong></p>
+<table>
+<thead><tr><th>Variable</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td><code>LAST_WEBHOOK_NAME</code></td><td>Name of the slot that was triggered last.</td></tr>
+<tr><td><code>LAST_WEBHOOK_PATH</code></td><td>Its path.</td></tr>
+<tr><td><code>LAST_WEBHOOK_BODY</code></td><td>The request body (first 1024 bytes).</td></tr>
+<tr><td><code>LAST_WEBHOOK_SOURCE</code></td><td>IP address of the sender (or <em>programming</em>).</td></tr>
+<tr><td><code>LAST_WEBHOOK_TIME</code></td><td>Controller time it arrived.</td></tr>
+<tr><td><code>TOTAL_RECEIVED</code></td><td>Accepted webhooks since the last restart or <strong>Reset Counters</strong>.</td></tr>
+<tr><td><code>WEBHOOK_&lt;n&gt;_CLOSED</code></td><td>Contact state of slot n.</td></tr>
+<tr><td><code>WEBHOOK_&lt;n&gt;_COUNT</code></td><td>Accepted webhooks for slot n.</td></tr>
+</tbody></table>
+<p><strong>Actions</strong> (Properties tab): <em>Show Webhook URLs</em> prints every URL to the Lua output,
+<em>Reset All Contacts</em>, <em>Reset Counters</em> and <em>Restart Listener</em>.</p>
+<h2 id="responses">Responses</h2>
+<table>
+<thead><tr><th>Code</th><th>When</th></tr></thead>
+<tbody>
+<tr><td><code>200</code></td><td>The path matched. <code>triggered</code> lists the slots that fired; it is empty when a Body Filter or Cooldown skipped them.</td></tr>
+<tr><td><code>401</code></td><td>Access Token missing or wrong.</td></tr>
+<tr><td><code>404</code></td><td>No slot uses this path.</td></tr>
+<tr><td><code>405</code></td><td>Method not allowed (for example GET while Accept GET Requests is <em>No</em>).</td></tr>
+<tr><td><code>408</code></td><td>The request didn't finish within 10 seconds.</td></tr>
+<tr><td><code>413</code></td><td>Body over 64 KB.</td></tr>
+</tbody></table>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<ul>
+<li><strong>Status says Not listening:</strong> another driver uses the port. Pick another <strong>Listen Port</strong>; the
+driver retries every 10 seconds.</li>
+<li><strong>Nothing arrives:</strong> check the sender can reach the controller (open the base URL in a browser on
+the same network), the controller IP hasn't changed, and no firewall or VLAN rule blocks the port.</li>
+<li><strong>401:</strong> the sender's URL is missing <code>?token=...</code>; copy the URL property again after changing the
+token.</li>
+<li><strong>200 but nothing fires:</strong> look at <code>triggered</code> in the response and turn on <strong>Debug Mode</strong>; a Body
+Filter or Cooldown is probably skipping it.</li>
+<li><strong>The contact sensor doesn't change:</strong> check the binding in <em>Connections → Control</em>.</li>
+</ul>
+</div>
+</body>
+</html>
